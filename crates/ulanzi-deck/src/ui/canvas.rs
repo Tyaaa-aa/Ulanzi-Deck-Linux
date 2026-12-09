@@ -841,7 +841,10 @@ fn key_widget(width: i32) -> KeyWidget {
         .content_fit(gtk::ContentFit::Cover)
         .can_shrink(true)
         .build();
-    picture.set_size_request(width - 12, KEY_PX - 12);
+    // The picture lies over a fixed-size spacer, so the spacer alone gives the key its size: the
+    // picture itself would ask for its texture's full size, and the deck would grow to show it.
+    let sizer = gtk::Box::builder().can_target(false).build();
+    sizer.set_size_request(width - 12, KEY_PX - 12);
     let label = gtk::Label::builder()
         .css_classes(["deck-key-label"])
         .valign(gtk::Align::End)
@@ -849,7 +852,8 @@ fn key_widget(width: i32) -> KeyWidget {
         .ellipsize(gtk::pango::EllipsizeMode::End)
         .max_width_chars(12)
         .build();
-    let overlay = gtk::Overlay::builder().child(&picture).build();
+    let overlay = gtk::Overlay::builder().child(&sizer).build();
+    overlay.add_overlay(&picture);
     overlay.add_overlay(&label);
     let warning = gtk::Image::builder()
         .icon_name("dialog-warning-symbolic")
@@ -1016,14 +1020,12 @@ fn screen_plays_media(state: &State) -> bool {
     )
 }
 
-/// The canvas widget and a switch for its compact size (narrow windows).
+/// The canvas widget and a switch for narrow windows (the deck itself keeps its size).
 pub struct Canvas {
     pub widget: gtk::Widget,
     pub set_compact: Rc<dyn Fn(bool)>,
     pub tray: Rc<crate::ui::library_tray::Tray>,
 }
-
-pub const COMPACT_KEY_PX: i32 = 62;
 
 pub fn build(state: &State) -> Canvas {
     let keys: Rc<Vec<KeyWidget>> = Rc::new((0..13).map(|_| key_widget(KEY_PX)).collect());
@@ -1809,31 +1811,10 @@ pub fn build(state: &State) -> Canvas {
         &dial_row,
         under,
     );
+    // The deck keeps one size in every window; only the Library tray under it tightens up.
     let set_compact: Rc<dyn Fn(bool)> = {
-        let (keys, screen, body, grid, tray) = (
-            keys.clone(),
-            screen.clone(),
-            body.clone(),
-            grid.clone(),
-            tray.clone(),
-        );
-        Rc::new(move |compact: bool| {
-            let (px, gap) = if compact {
-                (COMPACT_KEY_PX, 8)
-            } else {
-                (KEY_PX, GAP)
-            };
-            for k in keys.iter() {
-                k.button.set_size_request(px, px);
-                k.picture.set_size_request(px - 12, px - 12);
-            }
-            screen.0.button.set_size_request(px * 2 + gap, px);
-            screen.0.picture.set_size_request(px * 2 + gap - 12, px - 12);
-            grid.set_row_spacing(gap as u32);
-            grid.set_column_spacing(gap as u32);
-            set_class(&body, "compact", compact);
-            tray.set_compact(compact);
-        })
+        let tray = tray.clone();
+        Rc::new(move |compact: bool| tray.set_compact(compact))
     };
     Canvas {
         widget: tray.widget(),
